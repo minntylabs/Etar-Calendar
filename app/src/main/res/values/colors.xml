@@ -83,7 +83,7 @@
     <color name="month_today_bgcolor">#25a2ff00</color>
     <color name="month_focus_month_bgcolor">#FFFFFFFF</color>
     <color name="month_bgcolor">#FFF2F2F2</color>
-    <color name="month_other_bgcolor">#FFEEEEEE</color>
+    <color name="month_other_bgcolor">#FFF7F7F7</color>
 
     <color name="month_dna_conflict_time_color">#FF333333</color>
 

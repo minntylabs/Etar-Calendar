@@ -127,6 +127,10 @@ public class MonthWeekEventsView extends SimpleWeekView {
     protected Paint mDNAAllDayPaint;
     protected Paint mDNATimePaint;
     protected Paint mEventSquarePaint;
+    // Large faint month-name drawn behind each month's days
+    protected Paint mMonthWatermarkPaint;
+    // Localized standalone month names, index 0-11
+    protected static String[] mMonthNames;
     protected Drawable mTodayDrawable;
     protected int mMonthNumHeight;
     protected int mMonthNumAscentHeight;
@@ -337,6 +341,17 @@ public class MonthWeekEventsView extends SimpleWeekView {
         mEventAscentHeight = (int) (-mEventPaint.ascent() + 0.5f);
         mEventHeight = (int) (mEventPaint.descent() - mEventPaint.ascent() + 0.5f);
 
+        if (mMonthNames == null) {
+            mMonthNames = new java.text.DateFormatSymbols().getMonths();
+        }
+        mMonthWatermarkPaint = new Paint();
+        mMonthWatermarkPaint.setAntiAlias(true);
+        mMonthWatermarkPaint.setFakeBoldText(true);
+        mMonthWatermarkPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        mMonthWatermarkPaint.setTextAlign(Align.CENTER);
+        mMonthWatermarkPaint.setColor(mMonthNumColor);
+        mMonthWatermarkPaint.setAlpha(14);
+
         mEventExtrasPaint = new TextPaint();
         mEventExtrasPaint.setFakeBoldText(false);
         mEventExtrasPaint.setAntiAlias(true);
@@ -517,48 +532,26 @@ public class MonthWeekEventsView extends SimpleWeekView {
 
     @Override
     protected void drawBackground(Canvas canvas) {
-        int i = 0;
-        int offset = 0;
+        int offset = mShowWeekNum ? 1 : 0;
         r.top = mDaySeparatorInnerWidth;
         r.bottom = mHeight;
-        if (mShowWeekNum) {
-            i++;
-            offset++;
-        }
-        if (mFocusDay[i]) {
-            while (++i < mOddMonth.length && mFocusDay[i])
-                ;
-            r.right = computeDayLeftPosition(i - offset);
-            r.left = 0;
-            p.setColor(mMonthBGFocusMonthColor);
+        // Color each month with a stable shade based on its parity (odd vs.
+        // even month) so a month keeps its color regardless of scroll position.
+        int start = offset;
+        while (start < mOddMonth.length) {
+            boolean odd = mOddMonth[start];
+            int end = start;
+            while (end < mOddMonth.length && mOddMonth[end] == odd)
+                end++;
+            r.left = (start == offset) ? 0 : computeDayLeftPosition(start - offset);
+            r.right = (end == mOddMonth.length) ? mWidth : computeDayLeftPosition(end - offset);
+            p.setColor(odd ? mMonthBGFocusMonthColor : mMonthBGOtherColor);
             canvas.drawRect(r, p);
-            // compute left edge for i, set up r, draw
-        } else if (mFocusDay[(i = mFocusDay.length - 1)]) {
-            while (--i >= offset && mFocusDay[i])
-                ;
-            i++;
-            // compute left edge for i, set up r, draw
-            r.right = mWidth;
-            r.left = computeDayLeftPosition(i - offset);
-            p.setColor(mMonthBGFocusMonthColor);
-            canvas.drawRect(r, p);
-        } else if (!mOddMonth[i]) {
-            while (++i < mOddMonth.length && !mOddMonth[i])
-                ;
-            r.right = computeDayLeftPosition(i - offset);
-            r.left = 0;
-            p.setColor(mMonthBGOtherColor);
-            canvas.drawRect(r, p);
-            // compute left edge for i, set up r, draw
-        } else if (!mOddMonth[(i = mOddMonth.length - 1)]) {
-            while (--i >= offset && !mOddMonth[i])
-                ;
-            i++;
-            // compute left edge for i, set up r, draw
-            r.right = mWidth;
-            r.left = computeDayLeftPosition(i - offset);
-            p.setColor(mMonthBGOtherColor);
-            canvas.drawRect(r, p);
+            // Only watermark weeks fully contained in one month (no transition).
+            if (start == offset && end == mOddMonth.length) {
+                drawMonthWatermark(canvas, start - offset, r.left, r.right);
+            }
+            start = end;
         }
         if (mHasToday) {
             int selectedColor = ContextCompat.getColor(mContext, DynamicThemeKt.getColorId(DynamicThemeKt.getPrimaryColor(mContext)));
@@ -573,6 +566,34 @@ public class MonthWeekEventsView extends SimpleWeekView {
             r.right = computeDayLeftPosition(mTodayIndex + 1);
             canvas.drawRect(r, p);
         }
+    }
+
+    // Draw the month name large and faint, centered in this row's columns for
+    // the given month segment, clipped so it stays within the month's columns.
+    private void drawMonthWatermark(Canvas canvas, int dayColumn, int left, int right) {
+        if (mMonthNames == null || mFirstJulianDay < 0) {
+            return;
+        }
+        Time t = new Time(mTimeZone);
+        t.setJulianDay(mFirstJulianDay + dayColumn);
+        String name = mMonthNames[t.getMonth()];
+
+        float textSize = (mHeight - mDaySeparatorInnerWidth) * 0.85f;
+        mMonthWatermarkPaint.setTextSize(textSize);
+        // Shrink to fit the available width so long names stay fully on-screen.
+        float maxWidth = (right - left) * 0.95f;
+        float textWidth = mMonthWatermarkPaint.measureText(name);
+        if (textWidth > maxWidth) {
+            mMonthWatermarkPaint.setTextSize(textSize * maxWidth / textWidth);
+        }
+        float cx = (left + right) / 2f;
+        float baseline = (r.top + r.bottom) / 2f
+                - (mMonthWatermarkPaint.ascent() + mMonthWatermarkPaint.descent()) / 2f;
+
+        canvas.save();
+        canvas.clipRect(left, r.top, right, r.bottom);
+        canvas.drawText(name, cx, baseline, mMonthWatermarkPaint);
+        canvas.restore();
     }
 
     // Draw the "clicked" color on the tapped day
@@ -612,7 +633,7 @@ public class MonthWeekEventsView extends SimpleWeekView {
 
         y = mMonthNumAscentHeight + mTopPaddingMonthNumber;
 
-        boolean isFocusMonth = mFocusDay[i];
+        boolean isFocusMonth = mOddMonth[i];
         boolean isBold = false;
         mMonthNumPaint.setColor(isFocusMonth ? mMonthNumColor : mMonthNumOtherColor);
 
@@ -628,10 +649,10 @@ public class MonthWeekEventsView extends SimpleWeekView {
                 if (i + 1 < numCount) {
                     // Make sure the color will be set back on the next
                     // iteration
-                    isFocusMonth = !mFocusDay[i + 1];
+                    isFocusMonth = !mOddMonth[i + 1];
                 }
-            } else if (mFocusDay[i] != isFocusMonth) {
-                isFocusMonth = mFocusDay[i];
+            } else if (mOddMonth[i] != isFocusMonth) {
+                isFocusMonth = mOddMonth[i];
                 mMonthNumPaint.setColor(isFocusMonth ? mMonthNumColor : mMonthNumOtherColor);
             }
             x = computeDayLeftPosition(i - offset) - (mSidePaddingMonthNumber);
