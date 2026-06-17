@@ -934,10 +934,8 @@ public class MonthWeekEventsView extends SimpleWeekView {
         }
 
         protected BoundariesSetter getBoundariesSetter(Event event) {
-            if (event.drawAsAllday()) {
-                return mFullDayBoundaries;
-            }
-            return mRegularBoundaries;
+            // Render every event as a solid block (formerly only all-day events).
+            return mFullDayBoundaries;
         }
 
         protected FormattedEventBase makeFormattedEvent(Event event, EventFormat format) {
@@ -1608,7 +1606,7 @@ public class MonthWeekEventsView extends SimpleWeekView {
 
             TextPaint paint;
 
-            if (!isAttendeeStatusInvited() && mEvent.drawAsAllday()){
+            if (!isAttendeeStatusInvited() && mBoundaries.hasBorder()){
                 // Text color needs to contrast with solid background.
                 // Make a copy of mSolidBackgroundEventPaint to apply the adaptive text color
                 TextPaint mEventTextPaint = new TextPaint(mSolidBackgroundEventPaint);
@@ -1617,7 +1615,7 @@ public class MonthWeekEventsView extends SimpleWeekView {
             } else if (isDeclined()) {
                 // Use "declined event" color.
                 paint = mDeclinedEventPaint;
-            } else if (mEvent.drawAsAllday()) {
+            } else if (mBoundaries.hasBorder()) {
                 // Text inside frame is same color as frame.
                 mFramedEventPaint.setColor(getRectangleColor());
                 paint = mFramedEventPaint;

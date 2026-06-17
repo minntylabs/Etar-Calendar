@@ -43,6 +43,10 @@ public class MonthListView extends ListView {
     private static int MULTIPLE_MONTH_VELOCITY_THRESHOLD = 2000;
     private static int FLING_VELOCITY_DIVIDER = 500;
     private static int FLING_TIME = 1000;
+    // Cap how many months a single fling may traverse. Bounds the per-fling jump
+    // distance so the month-event prefetch can load the intervening weeks during
+    // the fling animation instead of being outrun.
+    private static final int MAX_MONTHS_PER_FLING = 4;
     private static int LEFT_RIGHT_DISTANCE = 150;
     private static double LEFT_RIGHT_RATIO = 1.25;
 
@@ -146,6 +150,11 @@ public class MonthListView extends ListView {
         return false;
     }
 
+    // Limit a fling's month jump to +/- MAX_MONTHS_PER_FLING, preserving direction.
+    private int clampMonthsToJump(int monthsToJump) {
+        return Math.max(-MAX_MONTHS_PER_FLING, Math.min(MAX_MONTHS_PER_FLING, monthsToJump));
+    }
+
     // Do a "snap to start of month" fling
     private void doFling(float velocityY) {
 
@@ -174,6 +183,7 @@ public class MonthListView extends ListView {
                         / FLING_VELOCITY_DIVIDER);
             }
         }
+        monthsToJump = clampMonthsToJump(monthsToJump);
 
         // Get the day at the top right corner
         int day = getUpperRightJulianDay();

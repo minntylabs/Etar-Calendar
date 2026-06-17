@@ -71,14 +71,24 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
     private static final String WHERE_CALENDARS_VISIBLE = Calendars.VISIBLE + "=1";
     private static final String INSTANCES_SORT_ORDER = Instances.START_DAY + ","
             + Instances.START_MINUTE + "," + Instances.TITLE;
-    private static final int WEEKS_BUFFER = 1;
+    // Half-window (in weeks) loaded on either side of the visible range when the
+    // window is first established or recentered after a jump.
+    private static final int WEEKS_BUFFER = 4;
+    // Begin extending the cached window when the visible range comes within this
+    // many weeks of either edge (prefetch-on-approach, before crossing it).
+    private static final int PREFETCH_THRESHOLD_WEEKS = 4;
+    // How many weeks to grow the cached window by on each extension.
+    private static final int PREFETCH_CHUNK_WEEKS = 8;
+    // Upper bound on the cached window span; beyond this we slide (drop weeks on
+    // the side being scrolled away from) to cap memory/query cost.
+    private static final int MAX_WINDOW_WEEKS = 80;
     // How long to wait after scroll stops before starting the loader
     // Using scroll duration because scroll state changes don't update
     // correctly when a scroll is triggered programmatically.
-    private static final int LOADER_DELAY = 200;
+    private static final int LOADER_DELAY = 50;
     // The minimum time between requeries of the data if the db is
     // changing
-    private static final int LOADER_THROTTLE_DELAY = 500;
+    private static final int LOADER_THROTTLE_DELAY = 150;
     protected static boolean mShowDetailsInMonth = false;
     private final Time mDesiredDay = new Time();
     private final Runnable mTZUpdater = new Runnable() {
@@ -102,6 +112,11 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
     protected boolean mHideDeclined;
     protected int mFirstLoadedJulianDay;
     protected int mLastLoadedJulianDay;
+    // True once the cached window [mFirstLoadedJulianDay, mLastLoadedJulianDay] has
+    // been established. Until then updateUri() seeds it around the visible range.
+    private boolean mWindowInitialized = false;
+    // Guards against launching overlapping loads (stop-refresh vs. prefetch).
+    private volatile boolean mLoadInFlight = false;
     private CreateEventDialogFragment mEventDialog;
     private CursorLoader mLoader;
     private Uri mEventUri;
@@ -113,18 +128,7 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
                 if (!mShouldLoad || mLoader == null) {
                     return;
                 }
-                // Stop any previous loads while we update the uri
-                stopLoader();
-
-                // Start the loader again
-                mEventUri = updateUri();
-
-                mLoader.setUri(mEventUri);
-                mLoader.startLoading();
-                mLoader.onContentChanged();
-                if (Log.isLoggable(TAG, Log.DEBUG)) {
-                    Log.d(TAG, "Started loader with uri: " + mEventUri);
-                }
+                startWindowLoad();
             }
         }
     };
@@ -174,21 +178,74 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
     private Uri updateUri() {
         SimpleWeekView child = (SimpleWeekView) mListView.getChildAt(0);
         if (child != null) {
-            mFirstLoadedJulianDay = child.getFirstJulianDay();
+            int firstVisible = child.getFirstJulianDay();
+            // Only (re)establish the window if the visible range falls outside the
+            // currently cached one (initial load or a jump). Otherwise keep the
+            // window the prefetch logic has grown, so we never narrow it.
+            if (!mWindowInitialized
+                    || firstVisible < mFirstLoadedJulianDay
+                    || firstVisible + mNumWeeks * 7 > mLastLoadedJulianDay) {
+                setWindowAround(firstVisible);
+            }
+        } else if (!mWindowInitialized) {
+            // No view yet (initial load); onCreateLoader seeded mFirstLoadedJulianDay
+            // so that this expression recovers the selected day.
+            setWindowAround(mFirstLoadedJulianDay + mNumWeeks * 7 / 2);
         }
-        // -1 to ensure we get all day events from any time zone
-        mTempTime.setJulianDay(mFirstLoadedJulianDay - 1);
-        long start = mTempTime.toMillis();
-        mLastLoadedJulianDay = mFirstLoadedJulianDay + (mNumWeeks + 2 * WEEKS_BUFFER) * 7;
-        // +1 to ensure we get all day events from any time zone
-        mTempTime.setJulianDay(mLastLoadedJulianDay + 1);
-        long end = mTempTime.toMillis();
+        return buildUri(mFirstLoadedJulianDay, mLastLoadedJulianDay);
+    }
 
-        // Create a new uri with the updated times
+    // Center a fresh WEEKS_BUFFER-sized window on the given (first visible) day.
+    private void setWindowAround(int firstVisibleJulianDay) {
+        mFirstLoadedJulianDay = firstVisibleJulianDay - WEEKS_BUFFER * 7;
+        mLastLoadedJulianDay = firstVisibleJulianDay + (mNumWeeks + WEEKS_BUFFER) * 7;
+        mWindowInitialized = true;
+    }
+
+    // Build the Instances content URI for a julian-day window. The -1/+1 padding
+    // ensures all-day events are captured regardless of time zone.
+    private Uri buildUri(int firstJulianDay, int lastJulianDay) {
+        mTempTime.setJulianDay(firstJulianDay - 1);
+        long start = mTempTime.toMillis();
+        mTempTime.setJulianDay(lastJulianDay + 1);
+        long end = mTempTime.toMillis();
         Uri.Builder builder = Instances.CONTENT_URI.buildUpon();
         ContentUris.appendId(builder, start);
         ContentUris.appendId(builder, end);
         return builder.build();
+    }
+
+    // Start (or restart) the loader over the current cached window. updateUri()
+    // keeps the window unless the visible range has moved outside it.
+    private void startWindowLoad() {
+        synchronized (mUpdateLoader) {
+            if (mLoader == null) {
+                return;
+            }
+            stopLoader();
+            mEventUri = updateUri();
+            mLoader.setUri(mEventUri);
+            mLoader.startLoading();
+            mLoader.onContentChanged();
+            mLoadInFlight = true;
+            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                Log.d(TAG, "Started loader with uri: " + mEventUri);
+            }
+        }
+    }
+
+    // If the cached window has grown past MAX_WINDOW_WEEKS, drop weeks from the
+    // edge we're scrolling away from so total span stays bounded.
+    private void slideWindowToCap() {
+        int excess = (mLastLoadedJulianDay - mFirstLoadedJulianDay) - MAX_WINDOW_WEEKS * 7;
+        if (excess <= 0) {
+            return;
+        }
+        if (mIsScrollingUp) {
+            mLastLoadedJulianDay -= excess;
+        } else {
+            mFirstLoadedJulianDay += excess;
+        }
     }
 
     // Extract range of julian days from URI
@@ -219,6 +276,9 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
     private void stopLoader() {
         synchronized (mUpdateLoader) {
             mHandler.removeCallbacks(mUpdateLoader);
+            // A stopped load won't deliver onLoadFinished, so clear the in-flight
+            // guard here or prefetch would stay permanently blocked.
+            mLoadInFlight = false;
             if (mLoader != null) {
                 mLoader.stopLoading();
                 if (Log.isLoggable(TAG, Log.DEBUG)) {
@@ -345,6 +405,9 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
             mFirstLoadedJulianDay =
                     Time.getJulianDay(mSelectedDay.toMillis(), mSelectedDay.getGmtOffset())
                     - (mNumWeeks * 7 / 2);
+            // Force updateUri() to (re)establish a consistent window around the
+            // seeded day; a retained instance could otherwise carry a stale window.
+            mWindowInitialized = false;
             mEventUri = updateUri();
             String where = updateWhere();
 
@@ -383,6 +446,9 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
     @Override
     public void onLoadFinished(@NonNull Loader<Cursor> loader, Cursor data) {
         synchronized (mUpdateLoader) {
+            // A result is back: this load is no longer in flight, so the next
+            // edge-approach is free to launch an extension.
+            mLoadInFlight = false;
             if (Log.isLoggable(TAG, Log.DEBUG)) {
                 Log.d(TAG, "Found " + data.getCount() + " cursor entries for uri " + mEventUri);
             }
@@ -478,6 +544,38 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
             controller.sendEvent(this, EventType.UPDATE_TITLE, time, time, time, -1,
                     ViewType.CURRENT, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_NO_MONTH_DAY
                             | DateUtils.FORMAT_SHOW_YEAR, null, null);
+        }
+    }
+
+    @Override
+    public void onScroll(
+            AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
+        super.onScroll(view, firstVisibleItem, visibleItemCount, totalItemCount);
+        // Prefetch-on-approach: as the visible range nears either edge of the cached
+        // window, extend that edge and load the wider window in the background so the
+        // new weeks are present before they scroll into view.
+        if (mIsMiniMonth || !mWindowInitialized || mLoadInFlight) {
+            return;
+        }
+        SimpleWeekView child = (SimpleWeekView) view.getChildAt(0);
+        if (child == null) {
+            return;
+        }
+        int firstVisible = child.getFirstJulianDay();
+        int lastVisible = firstVisible + mNumWeeks * 7;
+        int threshold = PREFETCH_THRESHOLD_WEEKS * 7;
+        boolean extended = false;
+        if (firstVisible - mFirstLoadedJulianDay < threshold) {
+            mFirstLoadedJulianDay -= PREFETCH_CHUNK_WEEKS * 7;
+            extended = true;
+        }
+        if (mLastLoadedJulianDay - lastVisible < threshold) {
+            mLastLoadedJulianDay += PREFETCH_CHUNK_WEEKS * 7;
+            extended = true;
+        }
+        if (extended) {
+            slideWindowToCap();
+            startWindowLoad();
         }
     }
 
