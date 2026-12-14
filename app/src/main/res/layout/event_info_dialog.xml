@@ -381,6 +381,8 @@
                 android:orientation="vertical"
                 android:visibility="gone" />
 
+            <include layout="@layout/event_info_hide_from_month" />
+
             <!-- REMINDERS -->
             <LinearLayout
                 android:id="@+id/reminders_row"

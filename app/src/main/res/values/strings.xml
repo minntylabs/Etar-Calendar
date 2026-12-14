@@ -157,6 +157,10 @@
     <!-- This is a label on a menu item. Pressing this menu item shows the
          View settings menu [CHAR LIMIT=20] -->
     <string name="view_settings">"View settings"</string>
+    <!-- Month view menu option: also show events the user has hidden from the month view -->
+    <string name="show_hidden_events">Show hidden events</string>
+    <!-- Switch in event details: leave this event out of the month view -->
+    <string name="hide_from_month_view">Hide from month view</string>
 
 
     <!-- Month view -->

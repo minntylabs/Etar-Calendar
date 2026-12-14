@@ -18,6 +18,7 @@ package com.android.calendar.month;
 
 import android.app.Activity;
 import android.content.ContentUris;
+import android.content.SharedPreferences;
 import android.content.res.Resources;
 import android.database.Cursor;
 import android.graphics.drawable.StateListDrawable;
@@ -53,6 +54,8 @@ import com.android.calendar.theme.DynamicThemeKt;
 import com.android.calendar.Event;
 import com.android.calendar.Utils;
 import com.android.calendar.event.CreateEventDialogFragment;
+import com.android.calendar.persistence.EventSeriesKey;
+import com.android.calendar.persistence.MonthHiddenEventsStore;
 import com.android.calendar.calendarcommon2.Time;
 
 import java.util.ArrayList;
@@ -117,6 +120,14 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
     private boolean mWindowInitialized = false;
     // Guards against launching overlapping loads (stop-refresh vs. prefetch).
     private volatile boolean mLoadInFlight = false;
+    // Most recent load, including events hidden from the month view, so that changing what is
+    // hidden takes effect without another query.
+    private final ArrayList<Event> mLoadedEvents = new ArrayList<>();
+    private int mLoadedEventsFirstJulianDay;
+    private int mLoadedEventsNumDays;
+    private MonthHiddenEventsStore mHiddenEventsStore;
+    private final SharedPreferences.OnSharedPreferenceChangeListener mHiddenEventsListener =
+            (prefs, key) -> showLoadedEvents();
     private CreateEventDialogFragment mEventDialog;
     private CursorLoader mLoader;
     private Uri mEventUri;
@@ -296,6 +307,8 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
             mAdapter.setSelectedDay(mSelectedDay);
         }
         mIsDetached = false;
+        mHiddenEventsStore = new MonthHiddenEventsStore(activity);
+        mHiddenEventsStore.registerListener(mHiddenEventsListener);
 
         ViewConfiguration viewConfig = ViewConfiguration.get(activity);
         mMinimumTwoMonthFlingVelocity = viewConfig.getScaledMaximumFlingVelocity() / 2;
@@ -312,6 +325,7 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
     @Override
     public void onDetach() {
         mIsDetached = true;
+        mHiddenEventsStore.unregisterListener(mHiddenEventsListener);
         super.onDetach();
         if (mShowCalendarControls) {
             if (mListView != null) {
@@ -462,12 +476,48 @@ public class MonthByWeekFragment extends SimpleDayPickerFragment implements
                 // result
                 return;
             }
-            ArrayList<Event> events = new ArrayList<Event>();
+            mLoadedEvents.clear();
             Event.buildEventsFromCursor(
-                    events, data, mContext, mFirstLoadedJulianDay, mLastLoadedJulianDay);
-            ((MonthByWeekAdapter) mAdapter).setEvents(mFirstLoadedJulianDay,
-                    mLastLoadedJulianDay - mFirstLoadedJulianDay + 1, events);
+                    mLoadedEvents, data, mContext, mFirstLoadedJulianDay, mLastLoadedJulianDay);
+            mLoadedEventsFirstJulianDay = mFirstLoadedJulianDay;
+            mLoadedEventsNumDays = mLastLoadedJulianDay - mFirstLoadedJulianDay + 1;
+            linkHiddenEventsToSyncIds();
+            showLoadedEvents();
         }
+    }
+
+    private void linkHiddenEventsToSyncIds() {
+        List<EventSeriesKey> keys = new ArrayList<>(mLoadedEvents.size());
+        for (Event event : mLoadedEvents) {
+            keys.add(event.seriesKey);
+        }
+        mHiddenEventsStore.linkSyncIds(keys);
+    }
+
+    // Pass the loaded events to the adapter, leaving out those hidden from the month view.
+    private void showLoadedEvents() {
+        if (mAdapter == null || mLoadedEventsNumDays == 0) {
+            return;
+        }
+        boolean showHidden = mHiddenEventsStore.getShowHidden();
+        List<EventSeriesKey> hiddenKeys = mHiddenEventsStore.getHiddenKeys();
+        ArrayList<Event> events = new ArrayList<>(mLoadedEvents.size());
+        ArrayList<Event> hiddenEvents = new ArrayList<>();
+        for (Event event : mLoadedEvents) {
+            boolean draw = showHidden || !isHidden(event, hiddenKeys);
+            (draw ? events : hiddenEvents).add(event);
+        }
+        ((MonthByWeekAdapter) mAdapter).setEvents(
+                mLoadedEventsFirstJulianDay, mLoadedEventsNumDays, events, hiddenEvents);
+    }
+
+    private static boolean isHidden(Event event, List<EventSeriesKey> hiddenKeys) {
+        for (EventSeriesKey key : hiddenKeys) {
+            if (key.matches(event.seriesKey)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

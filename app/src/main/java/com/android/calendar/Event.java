@@ -32,6 +32,7 @@ import android.text.TextUtils;
 import android.text.format.DateUtils;
 import android.util.Log;
 
+import com.android.calendar.persistence.EventSeriesKey;
 import com.android.calendar.settings.GeneralPreferences;
 
 import org.dmfs.rfc5545.DateTime;
@@ -93,6 +94,9 @@ public class Event implements Cloneable {
             Events.GUESTS_CAN_MODIFY,        // 19
             Instances.ALL_DAY + "=1 OR (" + Instances.END + "-" + Instances.BEGIN + ")>="
                     + DateUtils.DAY_IN_MILLIS + " AS " + DISPLAY_AS_ALLDAY, // 20
+            Events._SYNC_ID,                 // 21
+            Events.ORIGINAL_ID,              // 22
+            Events.ORIGINAL_SYNC_ID,         // 23
     };
     private static final String EVENTS_WHERE = DISPLAY_AS_ALLDAY + "=0";
     private static final String ALLDAY_WHERE = DISPLAY_AS_ALLDAY + "=1";
@@ -117,11 +121,16 @@ public class Event implements Cloneable {
     private static final int PROJECTION_ORGANIZER_INDEX = 18;
     private static final int PROJECTION_GUESTS_CAN_INVITE_OTHERS_INDEX = 19;
     private static final int PROJECTION_DISPLAY_AS_ALLDAY = 20;
+    private static final int PROJECTION_SYNC_ID_INDEX = 21;
+    private static final int PROJECTION_ORIGINAL_ID_INDEX = 22;
+    private static final int PROJECTION_ORIGINAL_SYNC_ID_INDEX = 23;
     private static String mNoTitleString;
     private static int mNoColorColor;
 
 
     public long id;
+    // Identifies the event, or the whole series if it repeats. Null if not loaded from a cursor.
+    public EventSeriesKey seriesKey;
     public int color;
     public CharSequence title;
     public CharSequence location;
@@ -338,6 +347,10 @@ public class Event implements Cloneable {
         Event e = new Event();
 
         e.id = cEvents.getLong(PROJECTION_EVENT_ID_INDEX);
+        e.seriesKey = EventSeriesKey.of(e.id,
+                cEvents.getString(PROJECTION_SYNC_ID_INDEX),
+                cEvents.getLong(PROJECTION_ORIGINAL_ID_INDEX),
+                cEvents.getString(PROJECTION_ORIGINAL_SYNC_ID_INDEX));
         e.title = cEvents.getString(PROJECTION_TITLE_INDEX);
         e.location = cEvents.getString(PROJECTION_LOCATION_INDEX);
         e.allDay = cEvents.getInt(PROJECTION_ALL_DAY_INDEX) != 0;

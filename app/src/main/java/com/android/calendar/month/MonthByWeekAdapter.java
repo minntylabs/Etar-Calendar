@@ -37,7 +37,9 @@ import com.android.calendar.Utils;
 import com.android.calendar.calendarcommon2.Time;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 
 import ws.xsoh.etar.R;
 
@@ -65,6 +67,8 @@ public class MonthByWeekAdapter extends SimpleWeeksAdapter {
     protected int mOrientation = Configuration.ORIENTATION_LANDSCAPE;
     protected ArrayList<ArrayList<Event>> mEventDayList = new ArrayList<ArrayList<Event>>();
     protected ArrayList<Event> mEvents = null;
+    // Events the user chose not to draw here; their days still count as having events.
+    private List<Event> mHiddenEvents = Collections.emptyList();
     MonthWeekEventsView mClickedView;
     MonthWeekEventsView mSingleTapUpView;
     MonthWeekEventsView mLongClickedView;
@@ -156,7 +160,12 @@ public class MonthByWeekAdapter extends SimpleWeeksAdapter {
         notifyDataSetChanged();
     }
 
-    public void setEvents(int firstJulianDay, int numDays, ArrayList<Event> events) {
+    /**
+     * @param events the events to draw
+     * @param hiddenEvents events that are not drawn, but remain reachable by tapping their day
+     */
+    public void setEvents(int firstJulianDay, int numDays, ArrayList<Event> events,
+            List<Event> hiddenEvents) {
         if (mIsMiniMonth) {
             if (Log.isLoggable(TAG, Log.ERROR)) {
                 Log.e(TAG, "Attempted to set events for mini view. Events only supported in full"
@@ -165,6 +174,7 @@ public class MonthByWeekAdapter extends SimpleWeeksAdapter {
             return;
         }
         mEvents = events;
+        mHiddenEvents = hiddenEvents;
         mFirstJulianDay = firstJulianDay;
         mQueryDays = numDays;
         // Create a new list, this is necessary since the weeks are referencing
@@ -329,7 +339,9 @@ public class MonthByWeekAdapter extends SimpleWeeksAdapter {
             int viewJulianDay = Time.getJulianDay(day.normalize(), day.getGmtOffset());
             int dayIndex = viewJulianDay - mFirstJulianDay;
             boolean dayHasEvents = mEventDayList.subList(dayIndex, dayIndex + 1)
-                     .stream().anyMatch(l -> !l.isEmpty());
+                     .stream().anyMatch(l -> !l.isEmpty())
+                    || mHiddenEvents.stream().anyMatch(event ->
+                            event.startDay <= viewJulianDay && viewJulianDay <= event.endDay);
 
             if (dayHasEvents) {
                 // If there are events on that day, switch to the detailed view for that day

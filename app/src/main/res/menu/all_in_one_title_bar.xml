@@ -64,4 +64,10 @@
         android:title="@string/view_settings"
         android:orderInCategory="8"
         app:showAsAction="never" />
+    <item
+        android:id="@+id/action_show_hidden_events"
+        android:checkable="true"
+        android:title="@string/show_hidden_events"
+        android:orderInCategory="9"
+        app:showAsAction="never" />
 </menu>

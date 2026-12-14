@@ -86,6 +86,7 @@ import android.view.accessibility.AccessibilityManager;
 import android.widget.AdapterView;
 import android.widget.AdapterView.OnItemSelectedListener;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -115,6 +116,8 @@ import com.android.calendar.event.EditEventActivity;
 import com.android.calendar.event.EditEventHelper;
 import com.android.calendar.event.EventColorPickerDialog;
 import com.android.calendar.event.EventViewUtils;
+import com.android.calendar.persistence.EventSeriesKey;
+import com.android.calendar.persistence.MonthHiddenEventsStore;
 import com.android.calendar.event.ExtendedProperty;
 import com.android.calendar.icalendar.IcalendarUtils;
 import com.android.calendar.icalendar.Organizer;
@@ -281,7 +284,8 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
         Events.DURATION,             // 22
         Events.ORIGINAL_SYNC_ID,     // 23 do not remove; used in DeleteEventHelper
         Events.AVAILABILITY,         // 24
-        Events.ACCESS_LEVEL          // 25
+        Events.ACCESS_LEVEL,         // 25
+        Events.ORIGINAL_ID           // 26
     };
     private static final int EVENT_INDEX_ID = 0;
     private static final int EVENT_INDEX_TITLE = 1;
@@ -306,8 +310,10 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
     private static final int EVENT_INDEX_CUSTOM_APP_URI = 20;
     private static final int EVENT_INDEX_DTEND = 21;
     private static final int EVENT_INDEX_DURATION = 22;
+    private static final int EVENT_INDEX_ORIGINAL_SYNC_ID = 23;
     private static final int EVENT_INDEX_AVAILABILITY = 24;
     private static final int EVENT_INDEX_ACCESS_LEVEL = 25;
+    private static final int EVENT_INDEX_ORIGINAL_ID = 26;
     private static final String[] ATTENDEES_PROJECTION = new String[] {
         Attendees._ID,                      // 0
         Attendees.ATTENDEE_NAME,            // 1
@@ -984,6 +990,23 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
         mMaxReminders = mEventCursor.getInt(EVENT_INDEX_MAX_REMINDERS);
         mCalendarAllowedReminders =  mEventCursor.getString(EVENT_INDEX_ALLOWED_REMINDERS);
         return true;
+    }
+
+    /**
+     * Connects the switch that hides this event, or its whole series, from the month view.
+     */
+    private void setUpHideFromMonthSwitch(View view) {
+        CompoundButton hideSwitch = view.findViewById(R.id.hide_from_month);
+        MonthHiddenEventsStore store = new MonthHiddenEventsStore(mContext);
+        EventSeriesKey key = EventSeriesKey.of(mEventId,
+                mEventCursor.getString(EVENT_INDEX_SYNC_ID),
+                mEventCursor.getLong(EVENT_INDEX_ORIGINAL_ID),
+                mEventCursor.getString(EVENT_INDEX_ORIGINAL_SYNC_ID));
+        hideSwitch.setOnCheckedChangeListener(null);
+        hideSwitch.setChecked(store.isHidden(key));
+        hideSwitch.setOnCheckedChangeListener(
+                (button, isChecked) -> store.setHidden(key, isChecked));
+        hideSwitch.setVisibility(View.VISIBLE);
     }
 
     @SuppressWarnings("fallthrough")
@@ -2449,6 +2472,7 @@ public class EventInfoFragment extends DialogFragment implements OnCheckedChange
                     }
 
                     updateEvent(mView);
+                    setUpHideFromMonthSwitch(mView);
                     prepareReminders();
 
                     // start calendar query

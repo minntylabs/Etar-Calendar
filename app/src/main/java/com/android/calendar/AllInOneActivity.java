@@ -82,6 +82,7 @@ import com.android.calendar.CalendarController.ViewType;
 import com.android.calendar.agenda.AgendaFragment;
 import com.android.calendar.alerts.AlertService;
 import com.android.calendar.month.MonthByWeekFragment;
+import com.android.calendar.persistence.MonthHiddenEventsStore;
 import com.android.calendar.selectcalendars.SelectVisibleCalendarsFragment;
 import com.android.calendar.settings.GeneralPreferences;
 import com.android.calendar.settings.SettingsActivity;
@@ -212,6 +213,7 @@ public class AllInOneActivity extends AbstractCalendarActivity implements EventH
     private MenuItem mSearchMenu;
     private MenuItem mControlsMenu;
     private MenuItem mViewSettings;
+    private MenuItem mShowHiddenEvents;
     private Menu mOptionsMenu;
     private QueryHandler mHandler;
     private final Runnable mHomeTimeUpdater = new Runnable() {
@@ -813,6 +815,11 @@ public class AllInOneActivity extends AbstractCalendarActivity implements EventH
             mViewSettings.setVisible(viewSettingsVisible);
             mViewSettings.setEnabled(viewSettingsVisible);
         }
+        if (mShowHiddenEvents != null) {
+            boolean isMonthView = mController.getViewType() == ViewType.MONTH;
+            mShowHiddenEvents.setVisible(isMonthView);
+            mShowHiddenEvents.setEnabled(isMonthView);
+        }
     }
 
     @Override
@@ -859,6 +866,8 @@ public class AllInOneActivity extends AbstractCalendarActivity implements EventH
         }
 
         mViewSettings = menu.findItem(R.id.action_view_settings);
+        mShowHiddenEvents = menu.findItem(R.id.action_show_hidden_events);
+        mShowHiddenEvents.setChecked(new MonthHiddenEventsStore(this).getShowHidden());
         updateViewSettingsVisiblility();
 
 
@@ -930,6 +939,10 @@ public class AllInOneActivity extends AbstractCalendarActivity implements EventH
             Intent intent = new Intent(this, SettingsActivity.class);
             intent.putExtra(SettingsActivityKt.EXTRA_SHOW_FRAGMENT, ViewDetailsPreferences.class.getName());
             startActivity(intent);
+        } else if (itemId == R.id.action_show_hidden_events) {
+            boolean showHidden = !item.isChecked();
+            item.setChecked(showHidden);
+            new MonthHiddenEventsStore(this).setShowHidden(showHidden);
         } else if (itemId == R.id.action_info) {
             checkAndRequestDisablingDoze();
         } else {
