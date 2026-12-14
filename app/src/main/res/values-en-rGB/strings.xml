@@ -243,7 +243,7 @@
     <string name="preferences_list_add_offline_button">Add calendar</string>
     <string name="preferences_list_add_offline_name">Name</string>
     <string name="preferences_list_add_offline_cancel">Cancel</string>
-    <string name="preferences_menu_about">About Etar</string>
+    <string name="preferences_menu_about">About Calendar</string>
     <string name="offline_account_name">Offline Calendar</string>
     <string name="preferences_list_general">General settings</string>
     <string name="preferences_list_calendar_summary_invisible">Events are not displayed</string>
@@ -288,8 +288,8 @@
     <string name="fifteen_minutes">15 minutes</string>
     <string name="zero_minutes">0 minutes</string>
     <string name="visibility_confidential">Confidential</string>
-    <string name="calendar_permission_not_granted">Sorry this feature can\'t work. Etar requires calendar read and write permissions to work properly</string>
-    <string name="user_rejected_calendar_write_permission">Etar requires calendar read and write permissions to work properly. Please try again.</string>
+    <string name="calendar_permission_not_granted">Sorry this feature can\'t work. Calendar requires calendar read and write permissions to work properly</string>
+    <string name="user_rejected_calendar_write_permission">Calendar requires calendar read and write permissions to work properly. Please try again.</string>
     <string name="source_code">Source</string>
     <string name="preferences_issues">Report issues</string>
     <string name="license">License</string>
